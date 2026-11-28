@@ -1,0 +1,25 @@
+# Gradle / build
+.gradle/
+build/
+app/build/
+.kotlin/
+
+# Local config (SDK path)
+local.properties
+
+# Android Studio
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Release signing: keep these out of git, back them up elsewhere
+keystore.properties
+keystore/
+*.jks
+*.keystore
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Màn hình điện thoại với mũi tên kéo giãn ngang. Vùng an toàn 66dp ở giữa. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Khung màn hình -->
+    <path
+        android:pathData="M43,30H65A5,5 0,0 1,70 35V73A5,5 0,0 1,65 78H43A5,5 0,0 1,38 73V35A5,5 0,0 1,43 30Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.5" />
+    <!-- Mũi tên hai chiều bên trong -->
+    <path
+        android:pathData="M45,54H63M49,49.5L44.5,54L49,58.5M59,49.5L63.5,54L59,58.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Mũi tên kéo ra hai bên -->
+    <path
+        android:pathData="M31,47L25,54L31,61M77,47L83,54L77,61"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.75"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
