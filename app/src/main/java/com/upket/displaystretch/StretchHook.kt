@@ -11,23 +11,23 @@ import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 
 /**
- * Bình thường, khi độ phân giải logic (wm size) khác tỉ lệ với tấm màn,
- * LogicalDisplay.configureDisplayLocked() tính một displayRect giữ nguyên tỉ lệ
- * (thêm viền đen) rồi gọi DisplayDevice.setProjectionLocked(...).
+ * Normally, when the logical resolution (wm size) has a different aspect ratio than the panel,
+ * LogicalDisplay.configureDisplayLocked() computes a displayRect that keeps the aspect ratio
+ * (adding black bars) and then calls DisplayDevice.setProjectionLocked(...).
  *
- * Module ép displayRect thành toàn bộ tấm màn, nên hình được kéo đầy màn.
- * DisplayDevice dùng chính displayRect này để tạo viewport cho cảm ứng,
- * nên tọa độ chạm vẫn khớp.
+ * This module forces displayRect to cover the whole panel, so the picture is stretched to fill it.
+ * DisplayDevice uses this same displayRect to build the touch viewport,
+ * so touch coordinates still line up.
  *
- * Có ba cách hook, thử lần lượt:
- *  A. Chặn DisplayDevice.setProjectionLocked và đổi tham số displayRect.
- *     Chạy được trên Android cũ (đã xác nhận trên Android 10).
- *  C. Trên Android mới, services.jar được R8 tối ưu nên setProjectionLocked bị
- *     gộp vào nơi gọi và không còn để hook. Khi đó chặn lệnh ở tầng dưới:
- *     SurfaceControl.Transaction.setDisplayProjection (nằm trong framework.jar,
- *     không bị R8 gộp). Hàm khởi tạo của DisplayDevice được hook để biết
- *     token nào thuộc thiết bị nào.
- *  B. Dự phòng cuối: chạy sau LogicalDisplay.configureDisplayLocked.
+ * There are three hook methods, tried in order:
+ *  A. Intercept DisplayDevice.setProjectionLocked and replace the displayRect argument.
+ *     Works on older Android (confirmed on Android 10).
+ *  C. On newer Android, services.jar is optimized by R8, so setProjectionLocked gets
+ *     inlined into its callers and can no longer be hooked. In that case, intercept the
+ *     call at the lower level: SurfaceControl.Transaction.setDisplayProjection (in framework.jar,
+ *     not inlined by R8). The DisplayDevice constructor is hooked to know which token
+ *     belongs to which device.
+ *  B. Last resort: run after LogicalDisplay.configureDisplayLocked.
  */
 class StretchHook : IXposedHookLoadPackage {
 
@@ -36,17 +36,17 @@ class StretchHook : IXposedHookLoadPackage {
 
         val deviceCls = XposedHelpers.findClassIfExists(DEVICE_CLASS, lpparam.classLoader)
         if (deviceCls == null) {
-            log("Không tìm thấy lớp DisplayDevice, module không hoạt động")
+            log("DisplayDevice class not found, module is inactive")
             return
         }
 
-        // Cách A
+        // Method A
         val a = XposedBridge.hookAllMethods(deviceCls, "setProjectionLocked", ProjectionHook())
-        log("Cách A: đã hook ${a.size} phương thức setProjectionLocked")
+        log("Method A: hooked ${a.size} setProjectionLocked method(s)")
         if (a.isNotEmpty()) return
         dumpMethods(deviceCls)
 
-        // Cách C
+        // Method C
         val devices: MutableSet<Any> =
             Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Any, Boolean>()))
         val ctors = XposedBridge.hookAllConstructors(deviceCls, object : XC_MethodHook() {
@@ -54,42 +54,42 @@ class StretchHook : IXposedHookLoadPackage {
                 try {
                     devices.add(param.thisObject)
                 } catch (t: Throwable) {
-                    log("Lỗi khi ghi nhận DisplayDevice: $t")
+                    log("Error while registering DisplayDevice: $t")
                 }
             }
         })
         val c = if (ctors.isEmpty()) emptySet() else XposedBridge.hookAllMethods(
             SurfaceControl.Transaction::class.java, "setDisplayProjection", TransactionHook(devices)
         )
-        log("Cách C: đã hook ${ctors.size} hàm khởi tạo DisplayDevice, " +
-            "${c.size} phương thức setDisplayProjection")
+        log("Method C: hooked ${ctors.size} DisplayDevice constructor(s), " +
+            "${c.size} setDisplayProjection method(s)")
         if (c.isNotEmpty()) return
 
-        // Cách B
+        // Method B
         val logicalCls = XposedHelpers.findClassIfExists(LOGICAL_CLASS, lpparam.classLoader)
         if (logicalCls == null) {
-            log("Không tìm thấy lớp LogicalDisplay, module không hoạt động")
+            log("LogicalDisplay class not found, module is inactive")
             return
         }
         val b = XposedBridge.hookAllMethods(
             logicalCls, "configureDisplayLocked", ConfigureHook(deviceCls)
         )
-        log("Cách B: đã hook ${b.size} phương thức configureDisplayLocked")
+        log("Method B: hooked ${b.size} configureDisplayLocked method(s)")
         if (b.isEmpty()) {
             dumpMethods(logicalCls)
-            log("Không cách nào hook được. Hãy gửi các dòng log DisplayStretch ở trên.")
+            log("No hook method worked. Please send the DisplayStretch log lines above.")
         }
     }
 
-    /** Cách A: đổi tham số displayRect trước khi setProjectionLocked chạy. */
+    /** Method A: replace the displayRect argument before setProjectionLocked runs. */
     private class ProjectionHook : XC_MethodHook() {
         private var lastLogged: String? = null
 
         override fun beforeHookedMethod(param: MethodHookParam) {
-            // Tuyệt đối không để lỗi lọt ra ngoài: đây là system_server.
+            // Never let an error escape: this is system_server.
             try {
                 val args = param.args ?: return
-                // Tìm tham số theo kiểu thay vì vị trí cố định, phòng khi hãng đổi chữ ký.
+                // Find arguments by type instead of fixed position, in case a vendor changes the signature.
                 val rectIndexes = args.indices.filter { args[it] is Rect }
                 if (rectIndexes.size < 2) return
                 val index = rectIndexes[1]
@@ -100,20 +100,20 @@ class StretchHook : IXposedHookLoadPackage {
                 if (displayRect == full) return
                 param.args[index] = full
 
-                val msg = "A: kéo đầy màn $displayRect -> $full (orientation=$orientation)"
+                val msg = "A: stretched to full screen $displayRect -> $full (orientation=$orientation)"
                 if (msg != lastLogged) {
                     lastLogged = msg
                     log(msg)
                 }
             } catch (t: Throwable) {
-                log("Lỗi trong hook A: $t")
+                log("Error in hook A: $t")
             }
         }
     }
 
     /**
-     * Cách C: chặn SurfaceControl.Transaction.setDisplayProjection(token, orientation,
-     * layerStackRect, displayRect) trong system_server.
+     * Method C: intercept SurfaceControl.Transaction.setDisplayProjection(token, orientation,
+     * layerStackRect, displayRect) in system_server.
      */
     private class TransactionHook(private val devices: MutableSet<Any>) : XC_MethodHook() {
         private var lastLogged: String? = null
@@ -133,12 +133,12 @@ class StretchHook : IXposedHookLoadPackage {
                 val full = fullRect(device, orientation) ?: return
                 if (displayRect == full) return
 
-                // Trong setProjectionLocked (đã bị gộp), mCurrentDisplayRect được gán
-                // ngay trước lệnh này. Sửa nó để viewport cảm ứng cũng dùng khung mới.
+                // In setProjectionLocked (which was inlined), mCurrentDisplayRect is assigned
+                // right before this call. Update it so the touch viewport also uses the new frame.
                 (XposedHelpers.getObjectField(device, "mCurrentDisplayRect") as? Rect)?.set(full)
                 param.args[index] = full
 
-                val msg = "C: kéo đầy màn $displayRect -> $full (orientation=$orientation)"
+                val msg = "C: stretched to full screen $displayRect -> $full (orientation=$orientation)"
                 if (msg != lastLogged) {
                     lastLogged = msg
                     log(msg)
@@ -146,7 +146,7 @@ class StretchHook : IXposedHookLoadPackage {
             } catch (t: Throwable) {
                 if (!errorLogged) {
                     errorLogged = true
-                    log("Lỗi trong hook C: ${android.util.Log.getStackTraceString(t)}")
+                    log("Error in hook C: ${android.util.Log.getStackTraceString(t)}")
                 }
             }
         }
@@ -159,7 +159,7 @@ class StretchHook : IXposedHookLoadPackage {
         }
     }
 
-    /** Cách B: sau khi configureDisplayLocked chạy xong, ghi đè khung hiển thị. */
+    /** Method B: after configureDisplayLocked finishes, overwrite the display frame. */
     private class ConfigureHook(private val deviceCls: Class<*>) : XC_MethodHook() {
         private var lastLogged: String? = null
         private var errorLogged = false
@@ -171,7 +171,7 @@ class StretchHook : IXposedHookLoadPackage {
                 val device = args.firstOrNull { it != null && deviceCls.isInstance(it) } ?: return
 
                 val orientation = XposedHelpers.getIntField(device, "mCurrentOrientation")
-                if (orientation < 0) return // chưa được cấu hình lần nào
+                if (orientation < 0) return // not configured yet
                 val layerStackRect =
                     XposedHelpers.getObjectField(device, "mCurrentLayerStackRect") as? Rect ?: return
                 val current =
@@ -181,8 +181,8 @@ class StretchHook : IXposedHookLoadPackage {
                 if (current == full) return
                 val before = Rect(current)
 
-                // mCurrentDisplayRect là bản sao riêng của DisplayDevice; sửa tại chỗ để
-                // viewport cảm ứng (populateViewportLocked) cũng dùng khung mới.
+                // mCurrentDisplayRect is DisplayDevice's own copy; modify it in place so the
+                // touch viewport (populateViewportLocked) also uses the new frame.
                 current.set(full)
 
                 val token = try {
@@ -194,16 +194,16 @@ class StretchHook : IXposedHookLoadPackage {
                     transaction, "setDisplayProjection", token, orientation, layerStackRect, full
                 )
 
-                val msg = "B: kéo đầy màn $before -> $full (orientation=$orientation)"
+                val msg = "B: stretched to full screen $before -> $full (orientation=$orientation)"
                 if (msg != lastLogged) {
                     lastLogged = msg
                     log(msg)
                 }
             } catch (t: Throwable) {
-                // Hàm này chạy rất thường xuyên, chỉ ghi lỗi một lần để khỏi tràn log.
+                // This runs very often, so only log the error once to avoid flooding the log.
                 if (!errorLogged) {
                     errorLogged = true
-                    log("Lỗi trong hook B: ${android.util.Log.getStackTraceString(t)}")
+                    log("Error in hook B: ${android.util.Log.getStackTraceString(t)}")
                 }
             }
         }
@@ -219,7 +219,7 @@ class StretchHook : IXposedHookLoadPackage {
 
         fun log(msg: String) = XposedBridge.log("$TAG: $msg")
 
-        /** Toàn bộ tấm màn theo hướng xoay hiện tại; null nếu không phải màn hình gắn sẵn. */
+        /** The whole panel in the current rotation; null if this is not the built-in display. */
         fun fullRect(device: Any, orientation: Int): Rect? {
             val info = XposedHelpers.callMethod(device, "getDisplayDeviceInfoLocked") ?: return null
             if (XposedHelpers.getIntField(info, "type") != TYPE_INTERNAL) return null
@@ -234,14 +234,14 @@ class StretchHook : IXposedHookLoadPackage {
             return if (w > 0 && h > 0) Rect(0, 0, w, h) else null
         }
 
-        /** Ghi danh sách phương thức của lớp ra log để chẩn đoán khi không hook được. */
+        /** Write the class's method list to the log for diagnosis when hooking fails. */
         fun dumpMethods(cls: Class<*>) {
             try {
                 val names = cls.declaredMethods.map { it.name }.distinct().sorted()
-                log("${cls.simpleName} có ${names.size} phương thức:")
+                log("${cls.simpleName} has ${names.size} methods:")
                 names.chunked(15).forEach { log("  " + it.joinToString(", ")) }
             } catch (t: Throwable) {
-                log("Không liệt kê được phương thức của ${cls.simpleName}: $t")
+                log("Could not list methods of ${cls.simpleName}: $t")
             }
         }
     }
