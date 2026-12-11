@@ -28,17 +28,17 @@ import android.widget.TextView
 import kotlin.math.roundToInt
 
 /**
- * Màn hình cài đặt: đặt độ phân giải logic (tương đương `wm size`) bằng quyền root.
- * Android tự lưu giá trị này nên vẫn giữ sau khi khởi động lại.
+ * Settings screen: sets the logical resolution (equivalent to `wm size`) using root.
+ * Android saves this value itself, so it persists after a reboot.
  *
- * Sau khi áp dụng có 15 giây để bấm "Giữ"; nếu không, tự trả về mặc định,
- * phòng khi giá trị sai làm màn hình không dùng được.
+ * After applying there are 15 seconds to press "Keep"; otherwise it resets to default
+ * automatically, in case a wrong value makes the screen unusable.
  */
 class MainActivity : Activity() {
 
     private enum class Tone { INFO, OK, WARN, ERROR }
 
-    /** Bảng màu cho giao diện sáng / tối. */
+    /** Color palette for light / dark theme. */
     private class Palette(dark: Boolean) {
         val bg = if (dark) 0xFF0B1120.toInt() else 0xFFF1F4F9.toInt()
         val card = if (dark) 0xFF151E2E.toInt() else 0xFFFFFFFF.toInt()
@@ -80,7 +80,7 @@ class MainActivity : Activity() {
             secondsLeft--
             if (secondsLeft == 0) {
                 countdownCard.visibility = View.GONE
-                resetSize("Hết thời gian chờ, đã trả về mặc định.", Tone.WARN)
+                resetSize("Time ran out, reset to default.", Tone.WARN)
             } else {
                 showCountdown()
                 handler.postDelayed(this, 1000)
@@ -98,7 +98,7 @@ class MainActivity : Activity() {
             Configuration.UI_MODE_NIGHT_YES
         c = Palette(dark)
 
-        // Vẽ tràn dưới thanh trạng thái để phần đầu nối liền với nó.
+        // Draw under the status bar so the header blends into it.
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = c.bg
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
@@ -132,15 +132,15 @@ class MainActivity : Activity() {
         content.addView(buildPxCard(), blockParams())
 
         content.addView(
-            button("Trả về mặc định", ButtonStyle.DANGER) {
+            button("Reset to default", ButtonStyle.DANGER) {
                 cancelCountdown()
-                resetSize("Đã trả về độ phân giải mặc định.", Tone.OK)
+                resetSize("Resolution reset to default.", Tone.OK)
             },
             blockParams(),
         )
 
         content.addView(TextView(this).apply {
-            text = "Có thể hoàn tác bất cứ lúc nào bằng lệnh adb shell wm size reset."
+            text = "You can undo this at any time with: adb shell wm size reset"
             textSize = 12f
             setTextColor(c.sub)
             gravity = Gravity.CENTER
@@ -154,7 +154,7 @@ class MainActivity : Activity() {
             addView(page, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         scroll.setOnApplyWindowInsetsListener { _, insets ->
-            // Chỉ lấy thanh trạng thái / thanh điều hướng, không tính action bar đã ẩn.
+            // Only take the status / navigation bars, not the hidden action bar.
             val bottom: Int
             if (Build.VERSION.SDK_INT >= 30) {
                 val bars = insets.getInsets(WindowInsets.Type.systemBars())
@@ -186,7 +186,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        // Thoát app khi chưa bấm "Giữ" thì coi như không xác nhận.
+        // Leaving the app before pressing "Keep" counts as not confirmed.
         if (secondsLeft > 0) {
             cancelCountdown()
             Thread { runCatching { runRoot("wm size reset") } }.start()
@@ -194,7 +194,7 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    // ---- các khối giao diện ----
+    // ---- UI blocks ----
 
     private fun buildHeader(): LinearLayout {
         val header = LinearLayout(this).apply {
@@ -216,7 +216,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
         })
         header.addView(TextView(this).apply {
-            text = "Kéo hình đầy màn hình khi đổi độ phân giải"
+            text = "Stretch the picture to fill the screen when changing resolution"
             textSize = 14f
             setTextColor(0xCCFFFFFF.toInt())
             setPadding(0, dp(4), 0, dp(18))
@@ -225,9 +225,9 @@ class MainActivity : Activity() {
         val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         physicalValue = statValue()
         overrideValue = statValue()
-        stats.addView(statBox("Gốc", physicalValue), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        stats.addView(statBox("Original", physicalValue), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         stats.addView(View(this), LinearLayout.LayoutParams(dp(10), 1))
-        stats.addView(statBox("Đang dùng", overrideValue), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        stats.addView(statBox("Current", overrideValue), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         header.addView(stats)
         return header
     }
@@ -260,7 +260,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         card.addView(TextView(this).apply {
-            text = "Màn hình hiển thị ổn chứ?"
+            text = "Does the screen look OK?"
             textSize = 16f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(c.text)
@@ -281,40 +281,40 @@ class MainActivity : Activity() {
             bottomMargin = dp(14)
         })
 
-        card.addView(button("Giữ thiết lập này", ButtonStyle.PRIMARY) { keep() })
+        card.addView(button("Keep this setting", ButtonStyle.PRIMARY) { keep() })
         return card
     }
 
     private fun buildMmCard(): LinearLayout {
         val card = card(
-            "Tính theo kích thước thật",
-            "Nhập số đo vùng hiển thị (mm). Chiều rộng px sẽ được tính từ chiều cao px bên dưới.",
+            "Calculate from physical size",
+            "Enter the display area size (mm). The width in px will be calculated from the height in px below.",
         )
         mmWidthIn = field("72", decimal = true)
         mmHeightIn = field("160", decimal = true)
-        card.addView(pairRow("Rộng (mm)", mmWidthIn, "Cao (mm)", mmHeightIn))
+        card.addView(pairRow("Width (mm)", mmWidthIn, "Height (mm)", mmHeightIn))
         card.addView(
-            button("Tính chiều rộng", ButtonStyle.TONAL) { computeWidth() },
+            button("Calculate width", ButtonStyle.TONAL) { computeWidth() },
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16) },
         )
         return card
     }
 
     private fun buildPxCard(): LinearLayout {
-        val card = card("Độ phân giải", "Kích thước muốn đặt, tính bằng pixel.")
+        val card = card("Resolution", "The size to set, in pixels.")
         widthIn = field("1440")
         heightIn = field("3235")
-        card.addView(pairRow("Rộng (px)", widthIn, "Cao (px)", heightIn, separator = "×"))
+        card.addView(pairRow("Width (px)", widthIn, "Height (px)", heightIn, separator = "×"))
 
-        // Hàng gợi ý cuộn ngang được, để không bị tràn trên màn hình hẹp.
+        // Horizontally scrollable preset row, so it doesn't overflow on narrow screens.
         val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         PRESETS.forEach { (name, w, h) ->
             chips.addView(chip("$name · $w × $h") { fill(w, h) })
             chips.addView(View(this), LinearLayout.LayoutParams(dp(8), 1))
         }
-        chips.addView(chip("Dùng gốc") {
+        chips.addView(chip("Use original") {
             physicalSize?.let { (w, h) -> fill(w, h) }
-                ?: show("Chưa đọc được độ phân giải gốc.", Tone.WARN)
+                ?: show("Original resolution has not been read yet.", Tone.WARN)
         })
         card.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -324,13 +324,13 @@ class MainActivity : Activity() {
         })
 
         card.addView(
-            button("Áp dụng", ButtonStyle.PRIMARY) { applySize() },
+            button("Apply", ButtonStyle.PRIMARY) { applySize() },
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16) },
         )
         return card
     }
 
-    // ---- hành động ----
+    // ---- actions ----
 
     private fun fill(w: Int, h: Int) {
         widthIn.setText(w.toString())
@@ -342,23 +342,23 @@ class MainActivity : Activity() {
         val mmH = mmHeightIn.text.toString().replace(',', '.').toDoubleOrNull()
         val h = heightIn.text.toString().toIntOrNull()
         if (mmW == null || mmH == null || mmW <= 0 || mmH <= 0 || h == null) {
-            show("Cần nhập rộng, cao (mm) và chiều cao (px).", Tone.ERROR)
+            show("Enter width and height (mm) and the height (px).", Tone.ERROR)
             return
         }
         widthIn.setText((h * mmW / mmH).roundToInt().toString())
-        show("Đã tính xong chiều rộng. Bấm Áp dụng để thử.", Tone.INFO)
+        show("Width calculated. Press Apply to try it.", Tone.INFO)
     }
 
     private fun applySize() {
         val w = widthIn.text.toString().toIntOrNull()
         val h = heightIn.text.toString().toIntOrNull()
         if (w == null || h == null || w !in 200..8000 || h !in 200..8000) {
-            show("Rộng và cao phải nằm trong khoảng 200 đến 8000 px.", Tone.ERROR)
+            show("Width and height must be between 200 and 8000 px.", Tone.ERROR)
             return
         }
         root("wm size ${w}x$h") { code, out ->
             if (code != 0) {
-                show("Không đặt được: ${out.trim()}", Tone.ERROR)
+                show("Could not set size: ${out.trim()}", Tone.ERROR)
             } else {
                 hideStatus()
                 secondsLeft = CONFIRM_SECONDS
@@ -373,12 +373,12 @@ class MainActivity : Activity() {
 
     private fun keep() {
         cancelCountdown()
-        show("Đã giữ thiết lập.", Tone.OK)
+        show("Setting kept.", Tone.OK)
     }
 
     private fun resetSize(msg: String, tone: Tone) {
         root("wm size reset") { code, out ->
-            if (code == 0) show(msg, tone) else show("Không trả về được: ${out.trim()}", Tone.ERROR)
+            if (code == 0) show(msg, tone) else show("Could not reset: ${out.trim()}", Tone.ERROR)
             refresh()
         }
     }
@@ -388,7 +388,7 @@ class MainActivity : Activity() {
             if (code != 0) {
                 physicalValue.text = "—"
                 overrideValue.text = "—"
-                show("Không đọc được kích thước màn hình: ${out.trim()}", Tone.ERROR)
+                show("Could not read screen size: ${out.trim()}", Tone.ERROR)
                 return@root
             }
             var physical: Pair<Int, Int>? = null
@@ -403,10 +403,10 @@ class MainActivity : Activity() {
             }
             physicalSize = physical
             physicalValue.text = physical?.let { fmt(it) } ?: "—"
-            overrideValue.text = override?.let { fmt(it) } ?: "Mặc định"
+            overrideValue.text = override?.let { fmt(it) } ?: "Default"
 
             if (heightIn.text.isEmpty()) {
-                // Ưu tiên kích thước Override, nếu không có thì lấy Physical.
+                // Prefer the Override size; if there is none, use Physical.
                 (override ?: physical)?.let { heightIn.setText(it.second.toString()) }
             }
         }
@@ -419,7 +419,7 @@ class MainActivity : Activity() {
     }
 
     private fun showCountdown() {
-        countdownText.text = "Tự trả về mặc định sau $secondsLeft giây nếu không bấm Giữ."
+        countdownText.text = "Resets to default in $secondsLeft seconds unless you press Keep."
         countdownBar.progress = secondsLeft
     }
 
@@ -447,7 +447,7 @@ class MainActivity : Activity() {
             val (code, out) = try {
                 runRoot(cmd)
             } catch (e: Exception) {
-                -1 to "Không chạy được lệnh root (${e.message}). Hãy cấp quyền root cho app."
+                -1 to "Could not run root command (${e.message}). Please grant root access to the app."
             }
             runOnUiThread { if (!isDestroyed) done(code, out) }
         }.start()
@@ -459,7 +459,7 @@ class MainActivity : Activity() {
         return p.waitFor() to out
     }
 
-    // ---- thành phần giao diện ----
+    // ---- UI components ----
 
     private enum class ButtonStyle { PRIMARY, TONAL, DANGER }
 
@@ -577,7 +577,7 @@ class MainActivity : Activity() {
 
     private fun fmt(size: Pair<Int, Int>) = "${size.first} × ${size.second}"
 
-    /** Trên màn hình rộng (tablet, xoay ngang) giữ nội dung ở giữa, không kéo hết bề ngang. */
+    /** On wide screens (tablet, landscape) keep content centered instead of full width. */
     private fun contentWidth(): Int {
         val screen = resources.displayMetrics.widthPixels
         return if (screen > dp(MAX_CONTENT_DP + 32)) dp(MAX_CONTENT_DP + 32) else MATCH_PARENT
@@ -592,8 +592,9 @@ class MainActivity : Activity() {
         private const val CONFIRM_SECONDS = 15
         private const val MAX_CONTENT_DP = 600
 
-        /** Độ phân giải gợi ý: tên, rộng, cao (px). */
+        /** Suggested resolutions: name, width, height (px). */
         private val PRESETS = listOf(
+            Triple("4:3", 1080, 1440),
             Triple("2K", 1440, 3235),
             Triple("FHD", 1080, 2426),
             Triple("HD", 720, 1618),
