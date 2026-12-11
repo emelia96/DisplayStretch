@@ -17,7 +17,7 @@ android {
         versionName = "0.5"
     }
 
-    // Thông tin ký bản release nằm ở keystore.properties (không đưa lên git).
+    // Release signing info lives in keystore.properties (not committed to git).
     val keystoreProps = Properties().apply {
         val f = rootProject.file("keystore.properties")
         if (f.exists()) f.inputStream().use { load(it) }
@@ -51,6 +51,6 @@ android {
 }
 
 dependencies {
-    // Chỉ dùng lúc biên dịch; LSPosed cung cấp API này khi chạy.
+    // Compile-time only; LSPosed provides this API at runtime.
     compileOnly("de.robv.android.xposed:api:82")
 }
